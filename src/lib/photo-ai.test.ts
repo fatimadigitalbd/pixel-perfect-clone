@@ -9,6 +9,7 @@ describe('background removal runtime', () => {
       dtype: 'fp32',
       device: 'wasm',
       progress_callback: progress,
+      session_options: { executionProviders: ['wasm'] },
     });
   });
 });

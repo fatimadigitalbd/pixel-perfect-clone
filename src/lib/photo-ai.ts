@@ -4,7 +4,12 @@ let segmenterPromise: Promise<Segmenter> | undefined;
 let reportProgress: (value: number) => void = () => {};
 
 export function backgroundRemovalOptions(progress_callback: (event: { status: string; progress?: number }) => void) {
-  return { dtype: 'fp32' as const, device: 'wasm' as const, progress_callback };
+  return {
+    dtype: 'fp32' as const,
+    device: 'wasm' as const,
+    progress_callback,
+    session_options: { executionProviders: ['wasm' as const] },
+  };
 }
 
 export async function removePhotoBackground(src: string, progress: (value: number) => void) {
