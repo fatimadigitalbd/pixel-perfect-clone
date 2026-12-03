@@ -19,11 +19,16 @@ export function PhotoSheetComposer({ photos, onChange, onBack, onEdit }: { photo
   const [perRow, setPerRow] = useState(5);
   const [center, setCenter] = useState(false);
   const [cut, setCut] = useState(true);
+  const [wide, setWide] = useState(false);
   const [sheet, setSheet] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const P = PAPERS[paper];
-  const { placements, omitted } = layoutPhotos(photos, { width: P.w, height: P.h, gap, top, left, perRow, center });
-  const signature = JSON.stringify({ photos, paper, gap, top, left, perRow, center, cut });
+  const sheetPhotos = photos.map(photo => ({
+    ...photo,
+    rotated: photo.rotated !== (wide && photo.width === 40 && photo.height === 50),
+  }));
+  const { placements, omitted } = layoutPhotos(sheetPhotos, { width: P.w, height: P.h, gap, top, left, perRow, center });
+  const signature = JSON.stringify({ photos, paper, gap, top, left, perRow, center, cut, wide });
   useEffect(() => {
     let cancelled = false;
     setSheet(null); setError(null);
@@ -73,8 +78,9 @@ export function PhotoSheetComposer({ photos, onChange, onBack, onEdit }: { photo
           <label className="block text-sm">কাগজ<select aria-label="কাগজ" value={paper} onChange={e => setPaper(Number(e.target.value))} className="mt-1 h-9 w-full rounded-md border bg-card px-2">{PAPERS.map((p, i) => <option key={p.name} value={i}>{p.name}</option>)}</select></label>
           {[{ label: 'প্রতি সারিতে সর্বোচ্চ', value: perRow, set: setPerRow, min: 1, max: 15 }, { label: 'ফাঁক (mm)', value: gap, set: setGap, min: 0, max: 20 }, { label: 'উপরের মার্জিন (mm)', value: top, set: setTop, min: 0, max: 40 }, { label: 'পাশের মার্জিন (mm)', value: left, set: setLeft, min: 0, max: 40 }].map(control => <label key={control.label} className="flex items-center justify-between gap-2 text-sm">{control.label}<Input aria-label={control.label} type="number" className="h-8 w-20" min={control.min} max={control.max} value={control.value} onChange={e => control.set(Math.max(control.min, Math.min(control.max, Number(e.target.value))))} /></label>)}
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={center} onChange={e => setCenter(e.target.checked)} /> মাঝখানে সাজান</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cut} onChange={e => setCut(e.target.checked)} /> কাটার দাগ</label>
-          <Button variant="outline" className="w-full" onClick={() => { setGap(2); setTop(4); setLeft(4); setPerRow(5); setCenter(false); setCut(true); }}>সেটিংস রিসেট</Button>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cut} onChange={e => setCut(e.target.checked)} /> কাটার দাগ (Measurement)</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={wide} onChange={e => setWide(e.target.checked)} disabled={!photos.some(photo => photo.width === 40 && photo.height === 50)} /> আড়াআড়ি 40×50 mm</label>
+          <Button variant="outline" className="w-full" onClick={() => { setGap(2); setTop(4); setLeft(4); setPerRow(5); setCenter(false); setCut(true); setWide(false); }}>সেটিংস রিসেট</Button>
         </section>
       </aside>
       <section className="min-w-0 bg-muted p-3 sm:p-6">
@@ -82,6 +88,7 @@ export function PhotoSheetComposer({ photos, onChange, onBack, onEdit }: { photo
         {omitted > 0 && <p role="alert" className="mb-3 text-sm text-destructive">{omitted} কপি কাগজে ধরেনি। কপি কমান বা বড় কাগজ নিন।</p>}
         {error && <p role="alert" className="text-destructive">{error}</p>}
         {sheet ? <img src={sheet} alt="প্রিন্ট শিট" className="mx-auto h-auto w-full max-w-[640px] shadow-card" /> : !error && <p role="status">শিট তৈরি হচ্ছে…</p>}
+        <p className="mt-3 text-center text-xs text-muted-foreground">প্রিন্ট করতে Ctrl+Shift+P চাপুন।</p>
       </section>
     </div>
   </div>;

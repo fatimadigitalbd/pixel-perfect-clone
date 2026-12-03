@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import { downloadBlob } from '@/lib/format';
-import { ID_SIZE, printPixels, type ScanCorners } from '@/lib/scan-geometry';
+import { ID_SIZE, layoutIdSheet, printPixels, type ScanCorners } from '@/lib/scan-geometry';
 
 export const Route = createFileRoute('/_authenticated/scan')({
   head: () => ({ meta: [
@@ -33,6 +33,12 @@ function ScanStudio() {
   const [notice, setNotice] = useState('');
   const [cardWidth, setCardWidth] = useState(ID_SIZE.width);
   const [cardHeight, setCardHeight] = useState(ID_SIZE.height);
+  const [idCopies, setIdCopies] = useState(1);
+  const [sheetGap, setSheetGap] = useState(4);
+  const [sheetTop, setSheetTop] = useState(15);
+  const [sheetLeft, setSheetLeft] = useState(15);
+  const [centerSheet, setCenterSheet] = useState(true);
+  const [cutLines, setCutLines] = useState(true);
   const [sheet, setSheet] = useState<string | null>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -80,10 +86,24 @@ function ScanStudio() {
       const canvas = document.createElement('canvas'); canvas.width = printPixels(210); canvas.height = printPixels(297);
       const ctx = canvas.getContext('2d'); if (!ctx) throw new Error('প্রিন্ট শিট তৈরি করা যায়নি');
       ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-      for (let index = 0; index < selected.length; index++) {
-        const result = selected[index]?.result; if (!result) continue; const image = await loadImage(result);
-        if (mode === 'id') ctx.drawImage(image, printPixels(15), printPixels(15 + index * (cardHeight + 12)), printPixels(cardWidth), printPixels(cardHeight));
-        else { const scale = Math.min(printPixels(190) / image.width, printPixels(277) / image.height); ctx.drawImage(image, (canvas.width - image.width * scale) / 2, (canvas.height - image.height * scale) / 2, image.width * scale, image.height * scale); }
+      if (mode === 'id') {
+        const layout = layoutIdSheet({ pageWidth: 210, pageHeight: 297, cardWidth, cardHeight, copies: idCopies, gap: sheetGap, top: sheetTop, left: sheetLeft, center: centerSheet });
+        for (const placement of layout.placements) {
+          const result = ids[placement.side === 'front' ? 0 : 1]?.result;
+          if (!result) continue;
+          const image = await loadImage(result);
+          const x = printPixels(placement.x), y = printPixels(placement.y);
+          const width = printPixels(placement.width), height = printPixels(placement.height);
+          ctx.drawImage(image, x, y, width, height);
+          if (cutLines) { ctx.save(); ctx.strokeStyle = '#8a8a8a'; ctx.lineWidth = 1; ctx.setLineDash([8, 6]); ctx.strokeRect(x, y, width, height); ctx.restore(); }
+        }
+        setNotice(layout.omittedCopies > 0 ? `${layout.omittedCopies} জোড়া A4 কাগজে ধরেনি; কপি কমান বা মার্জিন/ফাঁক কমান।` : `${layout.placements.length / 2}টি সম্পূর্ণ NID জোড়া শিটে রাখা হয়েছে।`);
+      } else {
+        for (const item of selected) {
+          const result = item?.result; if (!result) continue; const image = await loadImage(result);
+          const scale = Math.min(printPixels(190) / image.width, printPixels(277) / image.height);
+          ctx.drawImage(image, (canvas.width - image.width * scale) / 2, (canvas.height - image.height * scale) / 2, image.width * scale, image.height * scale);
+        }
       }
       setSheet(canvas.toDataURL('image/jpeg', .98));
     } catch { setError('প্রিন্ট শিট তৈরি করা যায়নি'); } finally { setBusy(false); }
@@ -99,7 +119,7 @@ function ScanStudio() {
       <div className="min-w-0 space-y-4">
         {active ? <div className="bg-muted p-3 text-center"><div className="relative mx-auto inline-block max-w-full align-top"><img ref={imageRef} src={active.source} alt="স্ক্যানের মূল ছবি" className="max-h-[65vh] max-w-full object-contain" /><svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full touch-none" aria-label="ক্রপের চার কোণা"><polygon points={active.corners.map(p => `${p.x * 100},${p.y * 100}`).join(' ')} className="fill-teal/10 stroke-teal" strokeWidth=".5" />{active.corners.map((point, index) => <circle key={index} cx={point.x * 100} cy={point.y * 100} r="1.8" tabIndex={0} role="slider" aria-label={`ক্রপ কোণা ${index + 1}`} aria-valuetext={`${Math.round(point.x * 100)}, ${Math.round(point.y * 100)}`} className="cursor-move fill-card stroke-teal outline-none focus:fill-teal" strokeWidth=".6" onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e => drag(e, index)} onKeyDown={e => { if (!e.key.startsWith('Arrow') || busy) return; e.preventDefault(); const corners = [...active.corners] as ScanCorners; corners[index] = { x: Math.max(0, Math.min(1, point.x + (e.key === 'ArrowRight' ? .01 : e.key === 'ArrowLeft' ? -.01 : 0))), y: Math.max(0, Math.min(1, point.y + (e.key === 'ArrowDown' ? .01 : e.key === 'ArrowUp' ? -.01 : 0))) }; update({ ...active, result: null, corners }); }} />)}</svg></div></div> : <Button variant="ghost" className="h-72 w-full border border-dashed bg-muted" disabled={busy} onClick={() => fileRef.current?.click()}><Upload /> {mode === 'id' ? side === 0 ? 'আইডির সামনের ছবি' : 'আইডির পেছনের ছবি' : 'ডকুমেন্টের ছবি'}</Button>}
         {active?.result && <section className="space-y-2"><h2 className="font-semibold">স্ক্যান প্রিভিউ</h2><img src={active.result} alt="সোজা করা স্ক্যান" className="mx-auto max-h-[500px] max-w-full shadow-card" /><Button variant="outline" onClick={() => active.result && download(active.result, 'fatima-scan.jpg')}><Download /> স্ক্যান ডাউনলোড</Button></section>}
-        {sheet && <section className="space-y-3 border-t pt-4"><h2 className="font-semibold">A4 প্রিন্ট শিট · 300 DPI</h2><div className="flex gap-2"><Button onClick={print}><Printer /> প্রিন্ট</Button><Button variant="outline" onClick={() => download(sheet, 'fatima-scan-A4.jpg')}><Download /> শিট ডাউনলোড</Button></div><img src={sheet} alt="স্ক্যান প্রিন্ট শিট" className="mx-auto w-full max-w-[600px] shadow-card" /></section>}
+        {sheet && <section className="space-y-3 border-t pt-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">A4 প্রিন্ট শিট · 300 DPI</h2><span className="text-xs text-muted-foreground">210×297 mm{mode === 'id' ? ` · ${idCopies} জোড়া` : ''}</span></div><div className="flex gap-2"><Button onClick={print}><Printer /> প্রিন্ট</Button><Button variant="outline" onClick={() => download(sheet, mode === 'id' ? 'fatima-nid-A4-300dpi.jpg' : 'fatima-scan-A4.jpg')}><Download /> শিট ডাউনলোড</Button></div><img src={sheet} alt="স্ক্যান প্রিন্ট শিট" className="mx-auto w-full max-w-[600px] shadow-card" /></section>}
       </div>
       <aside className="space-y-4">
         <Button className="w-full" variant="outline" disabled={!active || busy} onClick={auto}>{busy ? <LoaderCircle className="animate-spin" /> : <ScanLine />} অটো ক্রপ</Button>
@@ -108,7 +128,7 @@ function ScanStudio() {
         <label className="block space-y-2 text-sm"><span>উজ্জ্বলতা {brightness}%</span><Slider aria-label="স্ক্যান উজ্জ্বলতা" disabled={busy} min={70} max={160} value={[brightness]} onValueChange={v => setBrightness(v[0])} /></label>
         <label className="block space-y-2 text-sm"><span>কনট্রাস্ট {contrast}%</span><Slider aria-label="স্ক্যান কনট্রাস্ট" disabled={busy} min={70} max={200} value={[contrast]} onValueChange={v => setContrast(v[0])} /></label>
         <Button className="w-full" disabled={!active || busy} onClick={apply}><Crop /> ক্রপ ও সোজা করুন</Button>
-        {mode === 'id' && <section className="space-y-3 border-t pt-4"><h2 className="font-semibold">কার্ডের প্রিন্ট মাপ</h2><p className="text-xs text-muted-foreground">Smart ID (ID-1) 85.6 × 53.98 mm — পুরোনো বা ভিন্ন কার্ডে আসল মাপ মিলিয়ে নিন।</p><label className="flex items-center justify-between gap-2 text-sm">প্রস্থ (mm)<Input aria-label="কার্ড প্রস্থ" type="number" min={40} max={180} value={cardWidth} onChange={e => { setCardWidth(Math.max(40, Math.min(180, Number(e.target.value)))); setSheet(null); }} className="w-24" /></label><label className="flex items-center justify-between gap-2 text-sm">উচ্চতা (mm)<Input aria-label="কার্ড উচ্চতা" type="number" min={25} max={100} value={cardHeight} onChange={e => { setCardHeight(Math.max(25, Math.min(100, Number(e.target.value)))); setSheet(null); }} className="w-24" /></label></section>}
+        {mode === 'id' && <section className="space-y-3 border-t pt-4"><h2 className="font-semibold">NID প্রিন্ট সেটিংস</h2><p className="text-xs text-muted-foreground">Smart ID (ID-1) 85.6 × 53.98 mm — পুরোনো বা ভিন্ন কার্ডে আসল মাপ মিলিয়ে নিন। সামনে ও পেছন একই আকারে জোড়া হিসেবে বসবে।</p><label className="flex items-center justify-between gap-2 text-sm">প্রস্থ (mm)<Input aria-label="কার্ড প্রস্থ" type="number" min={40} max={180} value={cardWidth} onChange={e => { setCardWidth(Math.max(40, Math.min(180, Number(e.target.value)))); setSheet(null); }} className="w-24" /></label><label className="flex items-center justify-between gap-2 text-sm">উচ্চতা (mm)<Input aria-label="কার্ড উচ্চতা" type="number" min={25} max={100} value={cardHeight} onChange={e => { setCardHeight(Math.max(25, Math.min(100, Number(e.target.value)))); setSheet(null); }} className="w-24" /></label><label className="flex items-center justify-between gap-2 text-sm">NID জোড়া<Input aria-label="NID জোড়া" type="number" min={1} max={20} value={idCopies} onChange={e => { setIdCopies(Math.max(1, Math.min(20, Math.floor(Number(e.target.value) || 1)))); setSheet(null); }} className="w-24" /></label>{[{ label: 'ফাঁক (mm)', value: sheetGap, set: setSheetGap, min: 0, max: 20 }, { label: 'উপরের মার্জিন (mm)', value: sheetTop, set: setSheetTop, min: 0, max: 40 }, { label: 'পাশের মার্জিন (mm)', value: sheetLeft, set: setSheetLeft, min: 0, max: 40 }].map(control => <label key={control.label} className="flex items-center justify-between gap-2 text-sm">{control.label}<Input type="number" min={control.min} max={control.max} value={control.value} onChange={e => { control.set(Math.max(control.min, Math.min(control.max, Number(e.target.value)))); setSheet(null); }} className="w-24" /></label>)}<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={centerSheet} onChange={e => { setCenterSheet(e.target.checked); setSheet(null); }} /> মাঝখানে সাজান</label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cutLines} onChange={e => { setCutLines(e.target.checked); setSheet(null); }} /> কাটার দাগ</label></section>}
         <Button className="w-full" disabled={busy || (mode === 'id' ? ids.some(item => !item?.result) : !active?.result)} onClick={compose}><Printer /> প্রিন্ট শিট তৈরি</Button>
         {busy && <p role="status" className="text-sm text-muted-foreground">স্ক্যান প্রস্তুত হচ্ছে…</p>}{error && <p role="alert" className="text-sm text-destructive">{error}</p>}{notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
       </aside>

@@ -10,3 +10,5 @@
 - [ ] Add smoothness, softness, face color and hair adjustments plus flexible crop controls.
 - [ ] Add document scan cropping, perspective correction and print export.
 - [ ] Add front/back ID scans with manual/automatic cropping and Bangladesh ID-size printing.
+- [ ] Match the photo print sheet controls and preview to the supplied reference.
+- [ ] Add paired front/back NID copies, sheet layout controls, preview, and print-ready export.
